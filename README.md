@@ -19,6 +19,26 @@ python run_all.py             # rebuilds the data checks and dealer system, repr
 
 After a prompt or tool change, `python run_all.py record` (with a key) makes only the model calls that are not recorded yet; recorded calls stay free. Then `results` reproduces everything.
 
+## Talk to the agent
+
+Type a customer message and read the reply, with how the chat was routed: request type, whether a person is
+needed and why, language, confidence, the desk or the queue it went to, cost and time.
+
+```bash
+python -m northstar.agent.chat                                   # a conversation in the terminal (/new, /quit)
+python -m northstar.agent.chat --message "Can I book an oil change for Friday?" --message "Last name Cox, plate CFEC 566"
+python -m northstar.agent.chat --router sonnet                   # or haiku (default), finetuned
+python -m northstar.agent.chat --from-chat v3_0009                # a dataset chat, replayed: no key needed
+```
+
+A new message needs live model calls, so put `OPENROUTER_API_KEY` in `.env` first (the spending limit in
+`config/settings.yaml` applies; in a live test a message cost $0.0003 to $0.034, nine chats $0.04 in all). Without a
+key only recorded calls answer, and `--from-chat` replays any chat from `data/conversations/conversations.csv` for free.
+The dealer system holds synthetic customers only: to see a customer verified, use a last name and plate from
+`data/dms/customers.json` and `data/dms/vehicles.json` (for example Cox, CFEC 566). Anyone else is handed to a person.
+Its calendar holds slots from 17 to 30 November 2026, so those are the dates the booking desk offers.
+`--router finetuned` runs the fine-tuning study's router on CPU (`pip install -r requirements-finetune.txt`).
+
 ## Try the router
 
 ```bash
