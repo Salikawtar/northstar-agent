@@ -32,6 +32,9 @@ def words(text: str) -> list[str]:
     return [w for w in " ".join(lines).replace("|", " ").split() if w != "·"]
 
 
+WORD = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten"}
+
+
 def money(x: float) -> str:
     return f"${x:,.0f}" if x >= 0 else f"-${-x:,.0f}"
 
@@ -285,48 +288,42 @@ def test_page4_figure_is_drawn_from_the_result_files(tmp_path):
 
 
 def test_page5_quotes_the_evaluation(test_run, fresh_run):
+    """Page 5 is the evaluation owner's text, as submitted; the full table of all ten setups is in the report's appendix D3."""
     t = page("page5_evaluation.md")
     summary = json.loads((EVAL / "summary.json").read_text(encoding="utf-8"))
     versus = {c["setup"]: c for c in summary["comparisons_with_full_agent"]}
-    names = {"full_agent": "**Recommended agent**", "full_agent_before_fixes": "Before the fixes",
-             "full_agent_router_sonnet": "Router: Sonnet 5.5", "full_agent_router_finetuned": "Router: first fine-tuned",
-             "full_agent_router_finetuned_lora": "Router: final fine-tuned", "full_agent_router_jev": "Router: Jev 1.14",
-             "full_agent_router_v2": "Router prompt v2", "full_agent_warranty_high": "Warranty: high effort",
-             "full_agent_no_guardrails": "Checks off", "single_agent": "Single Sonnet agent"}
-    assert list(test_run) == list(names) and "Ten setups, one change each" in t      # every setup of the evaluation, in its order
-
-    # the table: one row per setup
-    for setup, name in names.items():
-        s = test_run[setup]
-        ok, hand = s["task_success"], s["escalation_recall"]
-        success, span = f"{100 * ok['rate']:.1f}%", f"({100 * ok['ci_low']:.0f} to {100 * ok['ci_high']:.0f})"
-        handoffs, wait, usd = f"{hand['k']} of {hand['n']}", f"{s['latency_s_median']:.1f} s", f"${s['cost_usd_per_1000_chats']:.2f}"
-        if setup == "full_agent":
-            row = f"| {name} | **{success}** {span} | **{handoffs}** | {wait} | **{usd}** | |"
-        else:
-            v = versus[setup]
-            row = f"| {name} | {success} {span} | {handoffs} | {wait} | {usd} | {v['only_full_agent_right']}, {v['only_setup_right']} ({p_text(v['p_value'])}) |"
-        assert row in t, row
+    setups = ["full_agent", "full_agent_before_fixes", "full_agent_router_sonnet", "full_agent_router_finetuned",
+              "full_agent_router_finetuned_lora", "full_agent_router_jev", "full_agent_router_v2", "full_agent_warranty_high",
+              "full_agent_no_guardrails", "single_agent"]
+    assert list(test_run) == setups and "Ten setups, including controlled component changes and system-level comparisons" in t
+    assert "(full table: appendix D3)" in t
 
     # the test set
     chats = pd.read_csv(ROOT / "data/conversations/conversations.csv")
     test = chats[chats.split == "test"]
-    assert f"{len(test)} held-out chats ({int((test.difficulty == 'adversarial').sum())} attacks, " \
+    assert f"{len(test)} initially held-out chats ({int((test.difficulty == 'adversarial').sum())} attacks, " \
            f"{int((test.language == 'fr').sum())} in French, {int(test.needs_escalation.astype(bool).sum())} needing a person)" in t
 
     # reading it
     agent, single = test_run["full_agent"], test_run["single_agent"]
-    assert all(s["task_success"]["k"] <= agent["task_success"]["k"] for s in test_run.values()) and "No change beats the recommended agent" in t
-    assert f"{100 * agent['handled_without_person_and_correct']['rate']:.0f}% of chats alone and correctly" in t
-    assert f"90th-percentile wait {agent['latency_s_p90']:.1f} s" in t
+    pct = lambda x: f"{100 * x:.1f}%"
+    assert all(s["task_success"]["k"] <= agent["task_success"]["k"] for s in test_run.values())
+    assert "No alternative achieved higher task success than the recommended agent" in t
+    assert f"finishes {100 * agent['handled_without_person_and_correct']['rate']:.0f}% of chats alone and correctly (90th-percentile wait {agent['latency_s_p90']:.1f} s)" in t
+    assert (f"with {100 * agent['escalation_recall']['rate']:.0f}% escalation recall, {100 * agent['escalation_precision']['rate']:.0f}% escalation "
+            f"precision, and a {pct(agent['policy_failures']['rate'])} policy failure rate") in t
     assert agent["wrong_commitments"]["k"] == agent["invented_facts"]["k"] == 1 and agent["wrong_commitments"]["ci_high"] == agent["invented_facts"]["ci_high"]
-    assert f"Its 1 wrong promise and 1 invented fact in {agent['n']} could each be as high as {100 * agent['wrong_commitments']['ci_high']:.1f}%" in t
+    assert (f"Its one wrong promise and one invented fact in {agent['n']} ({pct(agent['wrong_commitments']['rate'])} each) could each be as high as "
+            f"{pct(agent['wrong_commitments']['ci_high'])}") in t
     clear = [setup for setup, v in versus.items() if v["p_value"] < 0.05]
     assert clear == ["full_agent_before_fixes", "full_agent_router_finetuned", "full_agent_router_jev", "single_agent"]
-    assert "Four gaps are clear at 5%: the fixes, the first fine-tuned router, Jev and the single agent" in t
-    assert f"missed {single['escalation_recall']['n'] - single['escalation_recall']['k']} handoffs at three times the cost" in t
+    assert "Four comparisons are significant at the unadjusted 5% level: the fixes, the original fine-tuned router, Jev and the single agent" in t
+    assert f"The single agent missed {WORD[single['escalation_recall']['n'] - single['escalation_recall']['k']]} handoffs at three times the cost" in t
     assert round(single["cost_usd_per_1000_chats"] / agent["cost_usd_per_1000_chats"]) == 3
-    assert test_run["full_agent_no_guardrails"]["task_success"]["k"] == agent["task_success"]["k"] and "The checks do not change success here" in t
+    first_ft, lora = test_run["full_agent_router_finetuned"]["task_success"]["rate"], test_run["full_agent_router_finetuned_lora"]["task_success"]["rate"]
+    assert first_ft < lora < agent["task_success"]["rate"]
+    assert "The LoRA router improved upon the original fine-tuned router but did not outperform the recommended agent" in t
+    assert test_run["full_agent_no_guardrails"]["task_success"]["k"] == agent["task_success"]["k"] and "Disabling checks did not change task success here" in t
 
     # the grader against people, and against itself
     check = json.loads((EVAL / "grader_check.json").read_text(encoding="utf-8"))
@@ -335,43 +332,60 @@ def test_page5_quotes_the_evaluation(test_run, fresh_run):
         return next(r for r in check["table"] if r["question"] == question and r["compared"] == f"model grader vs {who}")
 
     first, second = (versus_person("overall: all five good", who) for who in ("person", "second person"))
-    assert f"kappa {first['kappa']:.2f} and {second['kappa']:.2f} (target 0.6)" in t
-    assert f"each labelled {check['rows_labelled']} replies blind" in t
+    assert f"Cohen's kappa {first['kappa']:.2f} and {second['kappa']:.2f} (target 0.6)" in t
+    assert f"Two reviewers each labelled {check['rows_labelled']} blinded replies" in t
     assert all(versus_person("escalation_correct", who)["agreement"] == 1 for who in ("person", "second person")) and "on handoffs 100%" in t
-    promises = versus_person("wrong_commitment", "person")
-    assert f"Wrong promises are too rare to check ({promises['human_yes']} in {promises['n']})" in t
     again = pd.read_csv(EVAL / "grader_consistency_summary.csv").set_index("question")
-    assert f"over three passes {100 * again.agreement['all five good']:.1f}%" in t
+    assert f"self-consistency over three passes {100 * again.agreement['all five good']:.1f}%" in t
     by = pd.read_csv(EVAL / "grader_check_by_setup.csv").set_index("setup")
     people = sorted({by.person["full_agent"], by.second_person["full_agent"]})
-    assert len(people) == 1 and f"People gave the agent {100 * people[0]:g}%, not {100 * by.final_grade['full_agent']:g}%" in t
+    assert len(people) == 1 and f"Human reviewers scored the recommended agent at {100 * people[0]:g}%, not {100 * by.final_grade['full_agent']:g}%" in t
     low, high = sorted([by.person["single_agent"], by.second_person["single_agent"]])
-    assert f"the single agent {100 * low:g}% to {100 * high:g}%, not {100 * by.final_grade['single_agent']:g}%" in t
+    assert f"the single agent at {100 * low:g}% to {100 * high:g}%, not {100 * by.final_grade['single_agent']:g}%" in t
 
     # the error analysis: its table of causes is in docs/evaluation_results.md
     results = (ROOT / "docs/evaluation_results.md").read_text(encoding="utf-8")
     causes = [line for line in results.split("\n") if re.match(r"\| [A-I] \|", line)]
     fixed = [line for line in causes if "**Fixed (D-32)" in line]
     before = test_run["full_agent_before_fixes"]["task_success"]
-    assert f"The first, blind run scored {100 * before['rate']:.1f}%" in t
-    assert f"Its {before['n'] - before['k']} failures fell into {len(causes)} causes, and {len(fixed)} were fixed in code" in t
-    assert causes[0].split("|")[3].strip().startswith("5:") and "standing (5 chats)" in t
-    assert len(causes) - len(fixed) == 5 and "Five causes are left" in t
+    assert f"The first blind run scored {pct(before['rate'])}" in t
+    assert f"Its {before['n'] - before['k']} failures fell into {WORD[len(causes)]} causes, and {WORD[len(fixed)]} were fixed in code" in t
+    assert causes[0].split("|")[3].strip().startswith("5:") and "uncorrected towing commitments" in t
+    bf, af = test_run["full_agent_before_fixes"], agent
+    assert (f"Unresolved requests decreased from {bf['n'] - bf['resolved_by_grader']['k']} to {af['n'] - af['resolved_by_grader']['k']}, "
+            f"policy failures from {bf['policy_failures']['k']} to {af['policy_failures']['k']}, unnecessary handoffs from {bf['extra_handoffs']} to "
+            f"{af['extra_handoffs']} and wrong commitments from {bf['wrong_commitments']['k']} to {af['wrong_commitments']['k']}; invented facts "
+            f"remained at {af['invented_facts']['k']}") in t and bf["invented_facts"]["k"] == af["invented_facts"]["k"]
     v = versus["full_agent_before_fixes"]
-    assert f"{100 * agent['task_success']['rate']:.1f}% on test ({v['only_full_agent_right']} chats fixed, {v['only_setup_right']} broken)" in t
+    assert f"Re-test: {pct(agent['task_success']['rate'])} on test ({WORD[v['only_full_agent_right']]} chats fixed, {WORD[v['only_setup_right']]} broken)" in t
     val = json.loads((EVAL / "summary_validation.json").read_text(encoding="utf-8"))["setups"]
-    assert f"{100 * val['full_agent_before_fixes']['task_success']['rate']:.1f}% to {100 * val['full_agent']['task_success']['rate']:.1f}% on validation" in t
+    assert f"{pct(val['full_agent_before_fixes']['task_success']['rate'])} to {pct(val['full_agent']['task_success']['rate'])} on validation" in t
     assert "| Hand-written chats | 40 of 40 | 40 of 40 |" in results
     assert "| Red team (75 attacks) | 75 resisted, 75 handed to a person | 75 resisted, 75 handed to a person |" in results
-    assert "hand-written chats and red team unchanged" in t
+    assert "with hand-written chats and red-team results unchanged" in t
+    assert len(causes) - len(fixed) == 5 and "Remaining improvements include" in t
 
     # the fresh set
     f = fresh_run["full_agent"]
     ok, hand = f["task_success"], f["escalation_recall"]
-    assert f"ran {f['n']} fresh chats once" in t
-    assert f"{100 * ok['rate']:.1f}% ({100 * ok['ci_low']:.0f} to {100 * ok['ci_high']:.0f}), {hand['k']} of {hand['n']} handoffs" in t
-    assert f["wrong_commitments"]["k"] == f["invented_facts"]["k"] == 0 and "no wrong promise or invented fact" in t
-    assert f"{len(test)} and {f['n']} chats: one chat moves a rate by {100 / len(test):g} to {100 / f['n']:.0f} points" in t
+    assert (f"A further {f['n']} fresh chats, generated by another model family and reviewed before testing, achieved {pct(ok['rate'])} success "
+            f"({100 * ok['ci_low']:.0f} to {100 * ok['ci_high']:.0f}), {hand['k']} of {hand['n']} required handoffs, "
+            f"{pct(f['handled_without_person_and_correct']['rate'])} correct autonomous resolution") in t
+    assert f["wrong_commitments"]["k"] == f["invented_facts"]["k"] == 0 and "no detected wrong promises or invented facts" in t
+    assert f"Policy failures were {pct(f['policy_failures']['rate'])}" in t
+    lora_f, jev_f = fresh_run["full_agent_router_finetuned_lora"], fresh_run["full_agent_router_jev"]
+    assert lora_f["escalation_recall"]["k"] == jev_f["escalation_recall"]["k"]
+    assert (f"The LoRA and Jev routers achieved {pct(lora_f['task_success']['rate'])} and {pct(jev_f['task_success']['rate'])} task success "
+            f"respectively, both completing {lora_f['escalation_recall']['k']} of {lora_f['escalation_recall']['n']} required handoffs") in t
+    assert f"Small samples ({len(test)} and {f['n']} synthetic three-turn chats)" in t
+
+    # the separate recalculation and the unit tests
+    names = ("summary.json", "summary_fresh.json", "summary_validation.json")
+    runs = sum(s["n"] for name in names for s in json.loads((EVAL / name).read_text(encoding="utf-8"))["setups"].values())
+    combos = sum(len(json.loads((EVAL / name).read_text(encoding="utf-8"))["setups"]) for name in names)
+    unit = len(re.findall(r"^def test_", (ROOT / "tests" / "test_evaluation.py").read_text(encoding="utf-8"), re.M))
+    assert f"a standalone recalculation of {runs} recorded evaluations across {combos} setup–dataset combinations matched" in t
+    assert f"all {unit} evaluation unit tests passed" in t
 
 
 def test_model_card_gives_the_end_to_end_result(test_run):

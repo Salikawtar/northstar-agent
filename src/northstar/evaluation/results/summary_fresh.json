@@ -407,9 +407,9 @@
     4.6
    ],
    "latency_s_p90": 6.1,
-   "cost_usd_per_chat": 0.00455,
-   "cost_usd_per_1000_chats": 4.55,
-   "cost_usd_per_successful_chat": 0.00743,
+   "cost_usd_per_chat": 0.00481,
+   "cost_usd_per_1000_chats": 4.81,
+   "cost_usd_per_successful_chat": 0.00784,
    "grading_cost_usd": 0.1545
   }
  },

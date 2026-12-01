@@ -130,7 +130,10 @@ class RecordedRouter:
         out = RouterOutput(request_type=RequestType(r["pred_type"]), needs_escalation=bool(r["pred_escalation"]),
                            escalation_reason=reason, confidence=float(r["confidence"]),
                            language=Language(r["pred_language"]))
-        return RouteResult(out, float(r["latency_ms"]), 0.0, int(r["input_tokens"]), 0)
+        # A recorded API router (Jev) keeps the cost it was charged; the fine-tuned routers recorded $0 (no API call).
+        cost = float(r["cost_usd"]) if "cost_usd" in r.index else 0.0
+        out_tokens = int(r["output_tokens"]) if "output_tokens" in r.index else 0
+        return RouteResult(out, float(r["latency_ms"]), cost, int(r["input_tokens"]), out_tokens)
 
 
 def build_router(setup: Setup, client):

@@ -31,3 +31,14 @@ def test_study_setups_replay_every_test_and_fresh_chat():
         rec = pd.read_csv(STUDY_RECORDINGS / SETUPS[name].router_recording)
         assert wanted <= set(rec.id), name
         assert set(rec.pred_type) <= set(P.REQUEST_TYPES) and set(rec.pred_reason) <= set(P.REASONS)
+
+
+def test_a_recorded_api_router_keeps_its_cost():
+    """Jev is a paid API router: replaying it must add what it was charged; the fine-tuned routers recorded $0."""
+    from northstar.evaluation.setups import build_router
+    for name, paid in (("full_agent_router_jev", True), ("full_agent_router_finetuned_lora", False)):
+        router = build_router(SETUPS[name], client=None)
+        rec = pd.read_csv(STUDY_RECORDINGS / SETUPS[name].router_recording)
+        router.current_id = rec.id.iloc[0]
+        cost = router.route([("customer", "hello")]).cost_usd
+        assert cost == float(rec.cost_usd.iloc[0]) and (cost > 0) == paid

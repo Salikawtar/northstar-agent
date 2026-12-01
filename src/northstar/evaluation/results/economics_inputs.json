@@ -95,8 +95,8 @@
   "latency_s_p90": 7.99
  },
  "full_agent_router_jev": {
-  "cost_usd_per_chat": 0.00547,
-  "cost_usd_per_successful_chat": 0.00994,
+  "cost_usd_per_chat": 0.00572,
+  "cost_usd_per_successful_chat": 0.0104,
   "task_success": 0.55,
   "task_success_ci": [
    0.398,
